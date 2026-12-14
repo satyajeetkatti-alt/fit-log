@@ -81,3 +81,7 @@ label { display: block; font-size: 13px; color: var(--muted); margin: 8px 0 4px;
 @keyframes s { to { transform: rotate(360deg); } }
 .center { text-align: center; }
 code.tok { display: block; word-break: break-all; background: var(--bg); padding: 10px; border-radius: 10px; font-size: 13px; user-select: all; }
+
+.hsteps { padding-left: 20px; margin: 6px 0; } .hsteps li { margin: 10px 0; line-height: 1.45; }
+.hsteps .sub { margin: 6px 0 0; }
+.chip-copy { display: inline-block; padding: 4px 10px; margin: 2px 0; border-radius: 999px; font-size: 13px; background: var(--card2); border: 1px solid var(--accent2); color: var(--text); }

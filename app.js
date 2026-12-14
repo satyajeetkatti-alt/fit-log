@@ -217,7 +217,7 @@ async function renderToday(app) {
   <div class="card"><h2>❤️ Apple Health</h2>
     ${h ? `<div class="grid3"><div class="stat"><span class="muted small">Steps</span><b>${h.steps ?? '–'}</b></div>
       <div class="stat"><span class="muted small">Active kcal</span><b>${h.active_kcal != null ? r0(h.active_kcal) : '–'}</b></div>
-      <div class="stat"><span class="muted small">Sleep</span><b>${h.sleep_h != null ? r1(h.sleep_h) + ' h' : '–'}</b></div></div>
+      <div class="stat"><span class="muted small">Exercise</span><b>${h.exercise_min != null ? r0(h.exercise_min) + ' min' : '–'}</b></div></div>
       <div class="muted small" style="margin-top:6px">Last sync ${new Date(h.updated_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</div>`
       : '<div class="muted">No sync today yet. Set up the Shortcut in Settings.</div>'}</div>`;
 
@@ -710,9 +710,8 @@ async function renderSettings(app) {
     <button class="primary full" id="psave">Save</button></div>
 
   <div class="card"><h2>❤️ Apple Health (Shortcut)</h2>
-    <p class="small">A Shortcut on your iPhone sends steps, active kcal and weight from Apple Health here every night, and writes this app's water and weight into Health.</p>
-    <button class="blue full" id="tok">Create new sync token</button><div id="tokbox"></div>
-    <a class="btn full" style="display:block;text-align:center;margin-top:8px;text-decoration:none" href="shortcut.html" target="_blank">How to set up the Shortcut</a></div>
+    <p class="small">A 6-step Shortcut on your iPhone sends today's steps and weight from Apple Health to Fit Log, and writes your Fit Log water into Health.</p>
+    <div id="hguide"></div></div>
 
   <div class="card"><h2>⌚ WHOOP</h2><div id="whoopbox" class="muted small">Checking…</div></div>
 
@@ -728,14 +727,7 @@ async function renderSettings(app) {
     profile = (await api(`profile?user_id=eq.${p.user_id}`, { method: 'PATCH', body, prefer: 'return=representation' }))[0];
     toast('Saved');
   });
-  $('#tok').onclick = (e) => busy(e.currentTarget, async () => {
-    if (!confirm('A new token stops the old Shortcut token from working. Continue?')) return;
-    const t = await rpc('new_sync_token');
-    $('#tokbox').innerHTML = `<label>Sync URL</label><code class="tok">${esc(CFG.url)}/functions/v1/health-sync</code>
-      <label>Token — shown only now; put it in the Shortcut as the x-sync-token header</label><code class="tok">${esc(t)}</code>
-      <button class="ghost full" style="margin-top:8px" id="copy">Copy token</button>`;
-    $('#copy').onclick = () => navigator.clipboard.writeText(t).then(() => toast('Copied'));
-  });
+  drawHealthGuide();
   $('#export').onclick = (e) => busy(e.currentTarget, async () => {
     const out = {};
     for (const t of ['profile', 'food_log', 'weight_log', 'water_log', 'dose_log', 'equipment', 'workout', 'health_daily']) out[t] = await api(`${t}?select=*`);
@@ -745,6 +737,44 @@ async function renderSettings(app) {
   });
   drawWhoopSettings();
   $('#out').onclick = () => { if (confirm('Sign out?')) { saveSession(null); profile = null; render(); } };
+}
+
+function drawHealthGuide() {
+  const box = $('#hguide'); if (!box) return;
+  const tok = localStorage.getItem('fit.syncToken');
+  const url = `${CFG.url}/functions/v1/health-sync`;
+  const cp = (label, val) => `<button class="chip-copy" data-copy="${esc(val)}">📋 ${esc(label)}</button>`;
+  if (!tok) {
+    box.innerHTML = `<button class="blue full" id="tok" data-busy="Creating…">Create sync token</button>
+      <p class="muted small">After this, the steps to build the Shortcut appear here, with copy buttons for everything you need to paste.</p>`;
+  } else {
+    box.innerHTML = `<ol class="hsteps">
+      <li>Open the <b>Shortcuts</b> app → <b>+</b> (new shortcut). Tap the name at the top and call it <b>Fit Log Sync</b>.</li>
+      <li>Add <b>Find Health Samples</b> → Type <b>Steps</b> → Add filter: <b>Start Date</b> · <b>is today</b>.</li>
+      <li>Add <b>Calculate Statistics</b> → <b>Sum</b> of Health Samples.</li>
+      <li>Add <b>Find Health Samples</b> → Type <b>Weight</b> → filter <b>Start Date is today</b> → Sort by <b>Start Date</b>, <b>Latest First</b> → Limit <b>on</b>, <b>1</b>.</li>
+      <li>Add <b>Get Contents of URL</b>.
+        <div class="sub">• Tap the URL field, paste: ${cp('Copy URL', url)}</div>
+        <div class="sub">• Tap the <b>›</b> arrow → Method <b>POST</b>.</div>
+        <div class="sub">• Headers → <b>Add new header</b>: Key ${cp('x-sync-token', 'x-sync-token')} Value ${cp('Copy token', tok)}</div>
+        <div class="sub">• Request Body <b>JSON</b> → Add new field → <b>Number</b>: key ${cp('steps', 'steps')} value = <b>Statistics</b> (pick it from the variable bar).</div>
+        <div class="sub">• Add new field → <b>Number</b>: key ${cp('weight_kg', 'weight_kg')} value = the second <b>Health Samples</b> (the weight).</div></li>
+      <li>Add <b>Get Dictionary Value</b> → Get <b>Value</b> for key ${cp('water_ml', 'water_ml')} in <b>Contents of URL</b>.<br>
+        Then add <b>Log Health Sample</b> → Type <b>Water</b> → Value = <b>Dictionary Value</b>, unit <b>mL</b>.</li>
+    </ol>
+    <div class="ex"><b>Test it:</b> tap ▶ at the bottom. Allow Health access when asked. Then open Fit Log → Today: the Apple Health card shows your steps.
+      <div class="muted small" style="margin-top:4px">If you logged no water today, the last step may show a small error. That's fine: steps and weight were already sent.</div></div>
+    <div class="ex"><b>Run it every night:</b> Shortcuts → <b>Automation</b> → <b>+</b> → <b>Time of Day</b> → <b>10:30 PM</b>, Daily → <b>Run Immediately</b> → Next → <b>Fit Log Sync</b>.
+      <div class="muted small" style="margin-top:4px">Run it once a day only: each run writes today's water into Health again.</div></div>
+    <div class="row" style="margin-top:8px"><button class="ghost grow" id="tok" data-busy="Creating…">New token</button><a class="btn ghost grow" style="text-align:center;text-decoration:none" href="shortcut.html" target="_blank">Longer guide</a></div>`;
+  }
+  $$('[data-copy]', box).forEach((b) => (b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Copied. Now paste it in Shortcuts'), () => toast('Copy failed. Press and hold to select', true))));
+  $('#tok').onclick = (e) => busy(e.currentTarget, async () => {
+    if (tok && !confirm('A new token stops the old one. You will need to paste the new token into the Shortcut header. Continue?')) return;
+    const t = await rpc('new_sync_token');
+    localStorage.setItem('fit.syncToken', t);
+    toast('Token created'); drawHealthGuide();
+  });
 }
 
 async function drawWhoopSettings() {
