@@ -752,7 +752,8 @@ async function drawWhoopSettings() {
   let st;
   try { [st] = await rpc('whoop_status'); } catch (e) { box.textContent = e.message; return; }
   if (!st?.connected) {
-    box.innerHTML = `<p class="small" style="color:var(--text)">Connect WHOOP to bring in recovery %, HRV, resting heart rate, sleep and strain every day. The workout coach uses your recovery to set the day's effort.</p>
+    const [ev] = await api('whoop_event?select=ok,msg,at&order=at.desc&limit=1').catch(() => []);
+    box.innerHTML = `${ev && !ev.ok ? `<div class="small" style="color:var(--bad);margin-bottom:8px">Last try (${new Date(ev.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}) failed: ${esc(ev.msg)}</div>` : ''}<p class="small" style="color:var(--text)">Connect WHOOP to bring in recovery %, HRV, resting heart rate, sleep and strain every day. The workout coach uses your recovery to set the day's effort.</p>
       <button class="blue full" id="wconnect" data-busy="Opening WHOOP…">Connect WHOOP</button>`;
     $('#wconnect').onclick = (e) => busy(e.currentTarget, async () => { const { url } = await fn('whoop', { action: 'start' }); location.href = url; });
     return;
@@ -773,5 +774,9 @@ if (location.hash.startsWith('#whoop=')) {
   setTimeout(() => toast(ok ? 'WHOOP connected ✓' : 'WHOOP was not connected', !ok), 600);
   if (ok) tab = 'today';
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && session && tab === 'today') render(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !session) return;
+  if (tab === 'today') render();
+  else if (tab === 'settings') drawWhoopSettings();
+});
 render();
