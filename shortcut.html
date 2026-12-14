@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="style.css">
+<title>Apple Health Shortcut — Fit Log</title>
+<style>
+  ol { padding-left: 22px; } li { margin: 8px 0; }
+  .k { background: var(--card2); padding: 1px 6px; border-radius: 6px; font-size: 14px; white-space: nowrap; }
+  #app { padding-bottom: 40px; }
+</style>
+</head>
+<body>
+<div id="app">
+<h1>Apple Health ⇄ Fit Log</h1>
+<p class="muted">One-time setup, about 10 minutes, in the iPhone <b>Shortcuts</b> app.</p>
+
+<div class="card"><h2>Before you start</h2>
+<ol>
+  <li>Fit Log → Settings → <b>Create new sync token</b>. Copy the <b>Sync URL</b> and the <b>token</b> (the token is shown only once).</li>
+</ol></div>
+
+<div class="card"><h2>1. Read from Health</h2>
+<p class="small">Shortcuts → <b>Automation</b> → <b>+</b> → <b>Time of Day</b> → daily at <b>10:30 PM</b> → <b>Run Immediately</b> → <b>New Blank Automation</b>. Add these actions in order:</p>
+<ol>
+  <li><span class="k">Find Health Samples</span>: Type <b>Steps</b>, Start Date <b>is today</b>.</li>
+  <li><span class="k">Calculate Statistics</span>: <b>Sum</b> of Health Samples → rename the result <b>Steps</b>.</li>
+  <li>Again <span class="k">Find Health Samples</span>: Type <b>Active Energy</b>, Start Date <b>is today</b> → <span class="k">Calculate Statistics</span> Sum → rename <b>Active</b>.</li>
+  <li>Again: Type <b>Exercise Minutes</b>, today → Sum → rename <b>Exercise</b>.</li>
+  <li>Again: Type <b>Weight</b>, Start Date <b>is today</b>, Sort <b>Latest First</b>, Limit <b>1</b> → rename <b>Weight</b>. (Empty if there is no weight in Health today — that's fine.)</li>
+  <li><span class="k">Format Date</span>: Current Date, custom format <b>yyyy-MM-dd</b> → rename <b>Day</b>.</li>
+</ol></div>
+
+<div class="card"><h2>2. Send to Fit Log</h2>
+<ol>
+  <li><span class="k">Get Contents of URL</span> → paste the <b>Sync URL</b>.</li>
+  <li>Show More → Method <b>POST</b>.</li>
+  <li>Headers → Add: key <b>x-sync-token</b>, text = your <b>token</b>.</li>
+  <li>Request Body <b>JSON</b> with these fields (type Number, values from the variables above):
+    <br><b>day</b> (Text) = Day · <b>steps</b> = Steps · <b>active_kcal</b> = Active · <b>exercise_min</b> = Exercise · <b>weight_kg</b> = Weight</li>
+</ol></div>
+
+<div class="card"><h2>3. Write water and weight into Health</h2>
+<ol>
+  <li><span class="k">Get Dictionary Value</span>: key <b>water_ml</b> in Contents of URL.</li>
+  <li><span class="k">If</span> Dictionary Value <b>is greater than 0</b> → inside: <span class="k">Log Health Sample</span>: Type <b>Water</b>, value = Dictionary Value, unit <b>mL</b> → End If.</li>
+  <li><span class="k">Get Dictionary Value</span>: key <b>weight_kg</b> in Contents of URL.</li>
+  <li><span class="k">If</span> is greater than 0 → <span class="k">Log Health Sample</span>: Type <b>Weight</b>, unit <b>kg</b> → End If.</li>
+  <li>Done. The first run asks for Health permission — tap <b>Allow</b>.</li>
+</ol></div>
+
+<div class="card"><h2>Good to know</h2>
+<ul class="small">
+  <li>Let the Shortcut run <b>once a day</b> (at night). Running it again by hand writes the water into Health twice.</li>
+  <li>If Fit Log already has a manual or Cult-report weight for that day, the Health weight does not overwrite it.</li>
+  <li>Lost the token or changed phones: create a new token in Settings and update the Shortcut header. The old token stops working at once.</li>
+  <li>To test: run the Shortcut once by hand → the Apple Health card on the Today screen should show your steps.</li>
+</ul></div>
+<a class="btn" href="./" style="text-decoration:none">← Fit Log</a>
+</div>
+</body>
+</html>
