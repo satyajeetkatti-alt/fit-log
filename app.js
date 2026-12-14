@@ -348,8 +348,10 @@ function drawDraft() {
 // ---------- BODY: weight + Mounjaro ----------
 let doseSite = null;
 const METRICS = [
-  ['weight_kg', 'Weight', 'kg', -1], ['body_fat_pct', 'Body fat', '%', -1], ['muscle_kg', 'Muscle', 'kg', 1], ['bmi', 'BMI', '', -1],
-  ['visceral_fat', 'Visceral fat', '', -1], ['body_water_pct', 'Body water', '%', 1], ['bone_kg', 'Bone mass', 'kg', 1], ['bmr_kcal', 'BMR', 'kcal', 1],
+  ['weight_kg', 'Weight', 'kg', -1], ['body_fat_pct', 'Body fat', '%', -1], ['fat_mass_kg', 'Fat mass', 'kg', -1], ['muscle_kg', 'Skeletal muscle', 'kg', 1],
+  ['bmi', 'BMI', '', -1], ['visceral_fat', 'Visceral fat', '', -1], ['subcut_fat_kg', 'Subcut. fat', 'kg', -1], ['body_water_pct', 'Body water', '%', 1],
+  ['water_kg', 'Body water', 'kg', 0], ['protein_kg', 'Protein', 'kg', 1], ['mineral_kg', 'Mineral', 'kg', 0], ['bone_kg', 'Bone mass', 'kg', 0],
+  ['bmr_kcal', 'BMR', 'kcal', 0], ['body_age', 'Body age', 'yrs', -1],
 ];
 let bodyMetric = 'weight_kg';
 let scaleDraft = [];
@@ -386,7 +388,7 @@ async function renderBody(app) {
     <div class="grid2" id="mgrid">${shown.map(([k, label, unit, good]) => {
       const pts = asc.filter((w) => w[k] != null);
       const first = Number(pts[0][k]), last = Number(pts[pts.length - 1][k]), diff = last - first;
-      const col = Math.abs(diff) < 0.05 ? 'var(--muted)' : diff * good > 0 ? 'var(--accent)' : 'var(--warn)';
+      const col = Math.abs(diff) < 0.05 || !good ? 'var(--muted)' : diff * good > 0 ? 'var(--accent)' : 'var(--warn)';
       return `<div class="stat" data-m="${k}" style="cursor:pointer;${k === bodyMetric ? 'outline:2px solid var(--accent2)' : ''}">
         <div class="row between"><span class="muted small">${label}</span><span class="small" style="color:${col}">${diff > 0 ? '+' : ''}${r1(diff)}</span></div>
         <b>${k === 'bmr_kcal' ? r0(last) : r1(last)}<span class="muted small"> ${unit}</span></b>${spark(pts, k)}</div>`;
@@ -470,6 +472,8 @@ function drawScaleDraft(saveWeight) {
     for (const r of scaleDraft) {
       const row = { day: r.day, source: 'cult' };
       for (const [k] of METRICS) row[k] = numOrNull(r[k]);
+      if (row.body_fat_pct == null && row.fat_mass_kg) row.body_fat_pct = Math.round(row.fat_mass_kg / row.weight_kg * 1000) / 10;
+      if (row.body_water_pct == null && row.water_kg) row.body_water_pct = Math.round(row.water_kg / row.weight_kg * 1000) / 10;
       await saveWeight(row);
     }
     toast(`${scaleDraft.length} report${scaleDraft.length > 1 ? 's' : ''} saved`); scaleDraft = []; render();
