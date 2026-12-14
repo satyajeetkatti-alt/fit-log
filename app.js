@@ -347,43 +347,68 @@ function drawDraft() {
 
 // ---------- BODY: weight + Mounjaro ----------
 let doseSite = null;
+const METRICS = [
+  ['weight_kg', 'Weight', 'kg', -1], ['body_fat_pct', 'Body fat', '%', -1], ['muscle_kg', 'Muscle', 'kg', 1], ['bmi', 'BMI', '', -1],
+  ['visceral_fat', 'Visceral fat', '', -1], ['body_water_pct', 'Body water', '%', 1], ['bone_kg', 'Bone mass', 'kg', 1], ['bmr_kcal', 'BMR', 'kcal', 1],
+];
+let bodyMetric = 'weight_kg';
+let scaleDraft = [];
 async function renderBody(app) {
   const [weights, doses] = await Promise.all([
-    api('weight_log?select=*&order=day.desc&limit=90'),
-    api('dose_log?select=*&order=taken_on.desc,created_at.desc&limit=30'),
+    api('weight_log?select=*&order=day.desc&limit=1000'),
+    api('dose_log?select=*&order=taken_on.desc,created_at.desc&limit=60'),
   ]);
-  const lastUsed = {}; for (const d of [...doses].reverse()) if (d.site) lastUsed[d.site] = d.taken_on;
+  const order = (profile.dose_site_order && profile.dose_site_order.length ? profile.dose_site_order : SITE_ORDER).filter((s) => SITES[s]);
   const lastSite = doses[0]?.site;
-  const suggested = [...SITE_ORDER].filter((s) => s !== lastSite).sort((a, b) => (lastUsed[a] || '0000') < (lastUsed[b] || '0000') ? -1 : (lastUsed[a] || '0000') > (lastUsed[b] || '0000') ? 1 : SITE_ORDER.indexOf(a) - SITE_ORDER.indexOf(b))[0];
+  const suggested = lastSite && order.includes(lastSite) ? order[(order.indexOf(lastSite) + 1) % order.length] : order[0];
   doseSite ||= suggested;
   const lastMg = doses[0]?.mg ?? 2.5;
   const p = profile;
   const latest = weights[0];
   const start = p.start_weight_kg || weights[weights.length - 1]?.weight_kg;
+  const asc = weights.slice().reverse();
+  const shown = METRICS.filter(([k]) => asc.some((w) => w[k] != null));
+  if (!shown.some(([k]) => k === bodyMetric)) bodyMetric = 'weight_kg';
+  const cur = METRICS.find(([k]) => k === bodyMetric);
+  const nextDue = doses[0] ? addDays(doses[0].taken_on, 7) : null;
 
   app.innerHTML = `<h1>Weight & dose</h1>
   <div class="card"><div class="row between"><h2>⚖️ Weight</h2>${latest ? `<span class="muted small">${niceDay(latest.day)}</span>` : ''}</div>
     ${latest ? `<div class="row between"><div class="big">${r1(latest.weight_kg)} <span class="muted small">kg</span></div>
       <div class="muted small" style="text-align:right">${start ? `Start ${r1(start)} → ${r1(latest.weight_kg - start)} kg` : ''}${p.goal_weight_kg ? `<br>Goal ${r1(p.goal_weight_kg)} kg (${r1(latest.weight_kg - p.goal_weight_kg)} to go)` : ''}</div></div>` : ''}
-    ${weights.length > 1 ? chart(weights.slice().reverse()) : ''}
     <div class="row" style="margin-top:10px"><input id="wkg" type="number" inputmode="decimal" step="0.05" placeholder="kg" class="grow"><input id="wday" type="date" value="${today()}" style="width:150px"></div>
-    <div class="row" style="margin-top:8px"><button class="primary grow" id="wsave">Save</button><button class="blue grow" id="cult" data-busy="Reading…">📷 Cult report</button></div>
+    <div class="row" style="margin-top:8px"><button class="primary grow" id="wsave">Save</button><button class="blue grow" id="cult" data-busy="Reading…">📷 Cult reports</button></div>
+    <div class="muted small" style="margin-top:6px">You can pick many Cult screenshots at once — each one is read and listed for you to check.</div>
     <div id="scale"></div>
-    ${weights.length ? `<h3>Recent entries</h3>${weights.slice(0, 10).map((w) => `<div class="item"><div class="grow">${niceDay(w.day)} <span class="pill">${w.source === 'cult' ? 'Cult' : w.source === 'health' ? 'Health' : 'Manual'}</span>
-      <div class="muted small">${[w.body_fat_pct != null && `Fat ${r1(w.body_fat_pct)}%`, w.muscle_kg != null && `Muscle ${r1(w.muscle_kg)} kg`, w.visceral_fat != null && `Visceral ${r1(w.visceral_fat)}`, w.bmi != null && `BMI ${r1(w.bmi)}`].filter(Boolean).join(' · ')}</div></div>
-      <b>${r1(w.weight_kg)}</b><button class="danger" data-wdel="${w.id}">✕</button></div>`).join('')}` : ''}
   </div>
 
+  ${asc.length ? `<div class="card"><h2>📊 Body readings</h2>
+    <div class="grid2" id="mgrid">${shown.map(([k, label, unit, good]) => {
+      const pts = asc.filter((w) => w[k] != null);
+      const first = Number(pts[0][k]), last = Number(pts[pts.length - 1][k]), diff = last - first;
+      const col = Math.abs(diff) < 0.05 ? 'var(--muted)' : diff * good > 0 ? 'var(--accent)' : 'var(--warn)';
+      return `<div class="stat" data-m="${k}" style="cursor:pointer;${k === bodyMetric ? 'outline:2px solid var(--accent2)' : ''}">
+        <div class="row between"><span class="muted small">${label}</span><span class="small" style="color:${col}">${diff > 0 ? '+' : ''}${r1(diff)}</span></div>
+        <b>${k === 'bmr_kcal' ? r0(last) : r1(last)}<span class="muted small"> ${unit}</span></b>${spark(pts, k)}</div>`;
+    }).join('')}</div>
+    <h3>${cur[1]}${cur[2] ? ` (${cur[2]})` : ''} — all ${asc.filter((w) => w[bodyMetric] != null).length} readings</h3>
+    ${chart(asc.filter((w) => w[bodyMetric] != null), bodyMetric)}
+    <div style="max-height:260px;overflow:auto;margin-top:6px">${asc.slice().reverse().map((w) => `<div class="item"><div class="grow">${niceDay(w.day)} <span class="pill">${w.source === 'cult' ? 'Cult' : w.source === 'health' ? 'Health' : 'Manual'}</span>
+      <div class="muted small">${METRICS.filter(([k]) => k !== 'weight_kg' && w[k] != null).map(([k, l, u]) => `${l} ${k === 'bmr_kcal' ? r0(w[k]) : r1(w[k])}${u === '%' ? '%' : ''}`).join(' · ')}</div></div>
+      <b>${r1(w.weight_kg)}</b><button class="danger" data-wdel="${w.id}">✕</button></div>`).join('')}</div>
+  </div>` : ''}
+
   <div class="card"><h2>💉 Mounjaro dose</h2>
-    ${doses[0] ? `<div class="muted small" style="margin-bottom:8px">Last dose ${niceDay(doses[0].taken_on)} · next ${niceDay(addDays(doses[0].taken_on, 7))}</div>` : ''}
-    <label>Date</label><input id="dday" type="date" value="${today()}">
+    ${doses[0] ? `<div class="muted small" style="margin-bottom:8px">Last dose ${niceDay(doses[0].taken_on)} (${r1(doses[0].mg)} mg, ${esc(SITES[doses[0].site] || '–')}) · next due ${niceDay(nextDue)} on <b>${esc(SITES[suggested])}</b></div>` : ''}
+    <label>Date</label><input id="dday" type="date" value="${nextDue && nextDue <= today() ? nextDue : today()}">
     <label>Dose (mg)</label><div class="chips" id="mg">${DOSES.map((m) => `<button data-mg="${m}" class="${m == lastMg ? 'on' : ''}">${m}</button>`).join('')}</div>
-    <label>Injection site — as you see it looking down at yourself (green = suggested, red = last time)</label>
+    <label>Injection site — as you see it looking down at yourself (green = next in your rotation, red = last time)</label>
     ${bodyMap(lastSite, suggested)}
     <div class="center" style="margin-top:6px"><b id="sitename">${esc(SITES[doseSite])}</b></div>
+    <div class="muted small center">Rotation: ${order.map((s) => SHORT_SITE[s]).join(' → ')}</div>
     <label>Side effects / note (optional)</label><input id="dse" placeholder="e.g. nausea, low appetite">
     <button class="primary full" style="margin-top:12px" id="dsave2">Save dose</button>
-    ${doses.length ? `<h3>History</h3>${doses.slice(0, 12).map((d) => `<div class="item"><div class="grow">${niceDay(d.taken_on)} · <b>${r1(d.mg)} mg</b><div class="muted small">${esc(SITES[d.site] || '–')}${d.side_effects ? ' · ' + esc(d.side_effects) : ''}</div></div><button class="danger" data-ddel="${d.id}">✕</button></div>`).join('')}` : ''}
+    ${doses.length ? `<h3>History (${doses.length} doses)</h3>${doses.map((d, i) => `<div class="item"><div class="grow">${niceDay(d.taken_on)} · <b>${r1(d.mg)} mg</b><div class="muted small">Week ${doses.length - i} · ${esc(SITES[d.site] || '–')}${d.side_effects ? ' · ' + esc(d.side_effects) : ''}</div></div><button class="danger" data-ddel="${d.id}">✕</button></div>`).join('')}` : ''}
   </div>`;
 
   let mg = Number(lastMg);
@@ -391,6 +416,7 @@ async function renderBody(app) {
   $$('.zone', app).forEach((z) => (z.onclick = () => {
     doseSite = z.dataset.site; $$('.zone', app).forEach((x) => x.classList.toggle('sel', x === z)); $('#sitename').textContent = SITES[doseSite];
   }));
+  $$('#mgrid [data-m]').forEach((el) => (el.onclick = () => { bodyMetric = el.dataset.m; render(); }));
   $('#dsave2').onclick = (e) => busy(e.currentTarget, async () => {
     await api('dose_log', { method: 'POST', body: { taken_on: $('#dday').value, mg, site: doseSite, side_effects: $('#dse').value.trim() || null } });
     doseSite = null; toast('Dose saved'); render();
@@ -406,22 +432,48 @@ async function renderBody(app) {
     toast('Saved'); render();
   });
   $('#cult').onclick = async (e) => {
-    const [f] = await pickImages(); if (!f) return;
-    busy(e.currentTarget, async () => {
-      const r = await fn('ai', { action: 'scale', ...(await shrink(f, 1800)) });
-      const fields = [['weight_kg', 'Weight kg'], ['body_fat_pct', 'Body fat %'], ['muscle_kg', 'Muscle kg'], ['bmi', 'BMI'], ['visceral_fat', 'Visceral fat'], ['body_water_pct', 'Water %'], ['bone_kg', 'Bone kg'], ['bmr_kcal', 'BMR kcal']];
-      $('#scale').innerHTML = `<div class="ex" style="margin-top:10px"><b>Read from the report — please check</b>
-        <label>Date</label><input id="sday" type="date" value="${r.date && r.date <= today() ? r.date : today()}">
-        <div class="grid2">${fields.map(([k, l]) => `<div><label>${l}</label><input data-sk="${k}" type="number" inputmode="decimal" step="any" value="${r[k] ?? ''}"></div>`).join('')}</div>
-        <button class="primary full" style="margin-top:10px" id="ssave">Save</button></div>`;
-      $('#ssave').onclick = (ev) => busy(ev.currentTarget, async () => {
-        const row = { day: $('#sday').value, source: 'cult' };
-        $$('[data-sk]').forEach((i) => (row[i.dataset.sk] = numOrNull(i.value)));
-        if (!row.weight_kg) throw new Error('Weight is empty');
-        await saveWeight(row); toast('Cult report saved'); render();
-      });
+    const files = await pickImages(true); if (!files.length) return;
+    const btn = e.currentTarget;
+    busy(btn, async () => {
+      for (let i = 0; i < files.length; i++) {
+        btn.innerHTML = `<span class="spinner"></span> Reading ${i + 1} of ${files.length}…`;
+        try {
+          const r = await fn('ai', { action: 'scale', ...(await shrink(files[i], 1800)) });
+          scaleDraft.push({ ...r, day: r.date && r.date <= today() ? r.date : '', noDate: !(r.date && r.date <= today()) });
+        } catch (err) { toast(`Photo ${i + 1}: ${err.message}`, true); }
+      }
+      scaleDraft.sort((a, b) => String(a.day).localeCompare(String(b.day)));
+      drawScaleDraft(saveWeight);
     });
   };
+  drawScaleDraft(saveWeight);
+}
+
+const SHORT_SITE = { abdomen_lower_right: 'LR', abdomen_lower_left: 'LL', thigh_right: 'RT', thigh_left: 'LT', abdomen_upper_right: 'UR', abdomen_upper_left: 'UL' };
+
+function drawScaleDraft(saveWeight) {
+  const box = $('#scale'); if (!box) return;
+  if (!scaleDraft.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<h3>Read from ${scaleDraft.length} report${scaleDraft.length > 1 ? 's' : ''} — please check</h3>${scaleDraft.map((r, i) => `<div class="ex">
+    <div class="row"><input type="date" data-i="${i}" data-k="day" value="${esc(r.day)}" max="${today()}" class="grow" style="${r.noDate ? 'border-color:var(--bad)' : ''}"><button class="danger" data-rm="${i}">✕</button></div>
+    ${r.noDate ? '<div class="small" style="color:var(--bad)">Date not visible on this screenshot — please enter it.</div>' : ''}
+    <div class="grid2" style="grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px">${METRICS.map(([k, l]) => `<div><span class="muted small">${l}</span><input type="number" inputmode="decimal" step="any" data-i="${i}" data-k="${k}" value="${r[k] ?? ''}" style="padding:7px"></div>`).join('')}</div></div>`).join('')}
+    <div class="row"><button class="primary grow" id="ssave">Save all</button><button class="ghost" id="sclear">Cancel</button></div>`;
+  $$('input', box).forEach((inp) => (inp.oninput = () => { const r = scaleDraft[inp.dataset.i]; r[inp.dataset.k] = inp.dataset.k === 'day' ? inp.value : numOrNull(inp.value); if (inp.dataset.k === 'day') r.noDate = !inp.value; }));
+  $$('[data-rm]', box).forEach((b) => (b.onclick = () => { scaleDraft.splice(Number(b.dataset.rm), 1); drawScaleDraft(saveWeight); }));
+  $('#sclear').onclick = () => { scaleDraft = []; drawScaleDraft(saveWeight); };
+  $('#ssave').onclick = (e) => busy(e.currentTarget, async () => {
+    if (scaleDraft.some((r) => !r.day)) throw new Error('Every report needs a date');
+    if (scaleDraft.some((r) => !r.weight_kg)) throw new Error('Every report needs a weight');
+    const days = scaleDraft.map((r) => r.day);
+    if (new Set(days).size !== days.length) throw new Error('Two reports have the same date — one reading per day');
+    for (const r of scaleDraft) {
+      const row = { day: r.day, source: 'cult' };
+      for (const [k] of METRICS) row[k] = numOrNull(r[k]);
+      await saveWeight(row);
+    }
+    toast(`${scaleDraft.length} report${scaleDraft.length > 1 ? 's' : ''} saved`); scaleDraft = []; render();
+  });
 }
 
 function bodyMap(last, next) {
@@ -436,22 +488,34 @@ function bodyMap(last, next) {
   </svg>`;
 }
 
-function chart(rows) {
-  const W = 520, H = 150, P = 26;
-  const ys = rows.map((r) => Number(r.weight_kg));
-  const min = Math.min(...ys) - 0.5, max = Math.max(...ys) + 0.5;
+function spark(rows, key) {
+  if (rows.length < 2) return '';
+  const W = 120, H = 28, ys = rows.map((r) => Number(r[key]));
+  const min = Math.min(...ys), max = Math.max(...ys), span = max - min || 1;
+  const pts = ys.map((v, i) => `${((i / (ys.length - 1)) * W).toFixed(1)},${(H - 2 - ((v - min) / span) * (H - 4)).toFixed(1)}`).join(' ');
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:28px;margin-top:4px" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#38bdf8" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function chart(rows, key = 'weight_kg') {
+  if (!rows.length) return '';
+  const W = 520, H = 160, P = 34;
+  const ys = rows.map((r) => Number(r[key]));
+  const pad = Math.max(0.5, (Math.max(...ys) - Math.min(...ys)) * 0.1);
+  const min = Math.min(...ys) - pad, max = Math.max(...ys) + pad;
   const t0 = new Date(rows[0].day).getTime(), t1 = Math.max(t0 + 864e5, new Date(rows[rows.length - 1].day).getTime());
-  const X = (d) => P + ((new Date(d).getTime() - t0) / (t1 - t0)) * (W - 2 * P);
-  const Y = (v) => H - P + 8 - ((v - min) / (max - min)) * (H - 2 * P);
-  const pts = rows.map((r) => `${X(r.day).toFixed(1)},${Y(r.weight_kg).toFixed(1)}`).join(' ');
+  const X = (d) => P + ((new Date(d).getTime() - t0) / (t1 - t0)) * (W - P - 10);
+  const Y = (v) => H - 22 - ((v - min) / (max - min)) * (H - 34);
+  const fmt = (v) => (key === 'bmr_kcal' ? r0(v) : r1(v));
+  const pts = rows.map((r) => `${X(r.day).toFixed(1)},${Y(r[key]).toFixed(1)}`).join(' ');
+  const goal = key === 'weight_kg' && profile.goal_weight_kg && profile.goal_weight_kg > min && profile.goal_weight_kg < max;
   return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;margin-top:8px">
-    <text x="0" y="${Y(max - 0.5) + 4}" fill="#94a3b8" font-size="12">${r1(max - 0.5)}</text>
-    <text x="0" y="${Y(min + 0.5) + 4}" fill="#94a3b8" font-size="12">${r1(min + 0.5)}</text>
-    ${profile.goal_weight_kg && profile.goal_weight_kg > min && profile.goal_weight_kg < max ? `<line x1="${P}" x2="${W - P}" y1="${Y(profile.goal_weight_kg)}" y2="${Y(profile.goal_weight_kg)}" stroke="#22c55e" stroke-dasharray="4 4"/>` : ''}
+    <text x="0" y="${Y(max - pad) + 4}" fill="#94a3b8" font-size="12">${fmt(max - pad)}</text>
+    <text x="0" y="${Y(min + pad) + 4}" fill="#94a3b8" font-size="12">${fmt(min + pad)}</text>
+    ${goal ? `<line x1="${P}" x2="${W - 10}" y1="${Y(profile.goal_weight_kg)}" y2="${Y(profile.goal_weight_kg)}" stroke="#22c55e" stroke-dasharray="4 4"/><text x="${W - 10}" y="${Y(profile.goal_weight_kg) - 4}" fill="#22c55e" font-size="11" text-anchor="end">goal</text>` : ''}
     <polyline points="${pts}" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linejoin="round"/>
-    ${rows.map((r) => `<circle cx="${X(r.day)}" cy="${Y(r.weight_kg)}" r="3" fill="#38bdf8"/>`).join('')}
-    <text x="${P}" y="${H - 2}" fill="#94a3b8" font-size="12">${niceDay(rows[0].day)}</text>
-    <text x="${W - P}" y="${H - 2}" fill="#94a3b8" font-size="12" text-anchor="end">${niceDay(rows[rows.length - 1].day)}</text></svg>`;
+    ${rows.map((r) => `<circle cx="${X(r.day)}" cy="${Y(r[key])}" r="3" fill="#38bdf8"/>`).join('')}
+    <text x="${P}" y="${H - 4}" fill="#94a3b8" font-size="12">${niceDay(rows[0].day)}</text>
+    <text x="${W - 10}" y="${H - 4}" fill="#94a3b8" font-size="12" text-anchor="end">${niceDay(rows[rows.length - 1].day)}</text></svg>`;
 }
 
 // ---------- GYM ----------

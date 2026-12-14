@@ -1,5 +1,5 @@
 // Keeps the app shell on the phone so it opens instantly; data always comes fresh from the server.
-const CACHE = 'fitlog-v2';
+const CACHE = 'fitlog-v3';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'pdf.js', 'report.js', 'config.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png'];
 
 self.addEventListener('install', (e) => {
